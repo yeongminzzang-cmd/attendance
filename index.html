@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>전교생 통합 출석체크 v3.82</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root { --vh: 1%; }
+        html, body { height: 100%; margin: 0; padding: 0; background-color: #f3f4f6; overflow: hidden; }
+        
+        #app { 
+            height: 100vh; height: calc(var(--vh, 1vh) * 100);
+            width: 100%; max-width: 448px; margin: 0 auto;
+            background-color: white; position: relative;
+            display: flex; flex-direction: column;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+        }
+
+        #sideMenu { 
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            width: 80%;
+            background-color: white;
+            z-index: 100;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: translateX(-100.5%);
+            box-shadow: 15px 0 30px -5px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+        }
+
+        #sideMenu.menu-open { transform: translateX(0); }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .active-filter { background-color: #2563eb !important; color: white !important; border-color: #2563eb !important; }
+        .student-card { transition: all 0.2s ease; cursor: pointer; }
+        .modal-full { position: absolute; inset: 0; background-color: white; z-index: 110; display: flex; flex-direction: column; }
+    </style>
+</head>
+<body class="flex justify-center items-center">
+
+<div id="app">
+    <div id="menuOverlay" onclick="toggleMenu()" class="absolute inset-0 bg-black/50 opacity-0 pointer-events-none transition-opacity z-[95]"></div>
+
+    <div id="sideMenu" class="overflow-hidden">
+        <div class="p-8 flex justify-between items-center border-b flex-none">
+            <h2 class="text-2xl font-black text-blue-600 italic tracking-tighter">SCHOOL</h2>
+            <button onclick="toggleMenu()" class="text-gray-300 text-4xl hover:text-gray-500">&times;</button>
+        </div>
+        
+        <div id="classSelector" class="flex-grow p-8 overflow-y-auto no-scrollbar space-y-10"></div>
+
+        <div class="p-8 border-t border-gray-100 space-y-3 bg-gray-50/50 flex-none">
+            <button onclick="openFullImportMode()" class="w-full py-4 bg-blue-600 rounded-2xl text-sm font-bold text-white shadow-lg active:scale-95 transition-transform">🚀 전교생 일괄 등록</button>
+            <button onclick="openManageMode()" class="w-full py-4 bg-white rounded-2xl text-[11px] font-bold text-gray-400 border border-gray-200 italic shadow-sm">이 학급 설정 수정</button>
+        </div>
+    </div>
+
+    <header class="bg-white/95 backdrop-blur-md border-b p-5 flex-none z-10">
+        <div class="flex justify-between items-center mb-5">
+            <button onclick="toggleMenu()" class="p-2 -ml-2 text-3xl text-gray-700 active:scale-90 transition-transform">☰</button>
+            <h1 id="currentClassDisplay" class="text-xl font-black text-gray-800 tracking-tight">학급 선택</h1>
+            <div class="w-10"></div> 
+        </div>
+        
+        <div id="attendanceControls" class="hidden animate-in fade-in duration-500">
+            <div class="flex gap-2 mb-4 pb-1 overflow-x-auto no-scrollbar">
+                <button id="btn-bulk-스태프" onclick="toggleBulkCheck('스태프')" class="shrink-0 bg-white text-gray-400 px-4 py-2.5 rounded-xl text-[10px] font-bold border border-gray-100 shadow-sm transition-colors">스태프 일괄</button>
+                <button id="btn-bulk-합창단" onclick="toggleBulkCheck('합창단')" class="shrink-0 bg-white text-gray-400 px-4 py-2.5 rounded-xl text-[10px] font-bold border border-gray-100 shadow-sm transition-colors">합창단 일괄</button>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+                <button onclick="setFilter('all')" id="filter-all" class="filter-btn bg-gray-50 text-gray-400 py-3 rounded-xl text-[10px] font-bold active-filter">전체</button>
+                <button onclick="setFilter('absent')" id="filter-absent" class="filter-btn bg-gray-50 text-gray-400 py-3 rounded-xl text-[10px] font-bold">미출석</button>
+                <button onclick="setFilter('스태프')" id="filter-스태프" class="filter-btn bg-gray-50 text-gray-400 py-3 rounded-xl text-[10px] font-bold">스태프</button>
+                <button onclick="setFilter('합창단')" id="filter-합창단" class="filter-btn bg-gray-50 text-gray-400 py-3 rounded-xl text-[10px] font-bold">합창단</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="attendanceView" class="flex-grow overflow-y-auto no-scrollbar relative bg-gray-50/30">
+        <div id="studentList" class="p-5 space-y-3 pb-32 min-h-full">
+            <div class="flex flex-col items-center justify-start pt-32 px-10 text-center">
+                <div class="w-20 h-20 bg-blue-50 text-blue-500 rounded-3xl flex items-center justify-center mb-8 rotate-6 shadow-sm">
+                    <span class="text-4xl">📋</span>
+                </div>
+                <h3 class="text-xl font-bold text-gray-800 mb-3 tracking-tight">학급을 선택해 주세요</h3>
+                <p class="text-sm text-gray-400 leading-relaxed">왼쪽 상단 메뉴(☰)를 눌러<br>학급을 선택할 수 있습니다.</p>
+            </div>
+        </div>
+    </main>
+
+    <div id="footerAction" class="hidden absolute bottom-8 left-0 w-full px-8 z-[80] pointer-events-none">
+        <button onclick="copyToClipboard()" class="w-full bg-green-500 text-white py-5 rounded-2xl font-black text-lg shadow-2xl active:scale-95 transition-all border-b-4 border-green-700 pointer-events-auto">
+            미출석 명단 복사
+        </button>
+    </div>
+
+    <div id="fullImportView" class="hidden modal-full">
+        <header class="p-8 flex justify-between items-center border-b flex-none">
+            <h2 id="importTitle" class="text-2xl font-black italic text-gray-800">DATA IMPORT</h2>
+            <button onclick="closeFullImportMode()" class="text-4xl text-gray-300">&times;</button>
+        </header>
+        <div class="flex-grow overflow-y-auto p-8 no-scrollbar pb-60">
+            <textarea id="fullImportText" class="w-full h-[300px] border-2 border-gray-50 p-5 rounded-3xl text-sm bg-gray-50 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="중, 1, 1, 홍길동, 남, 일반"></textarea>
+        </div>
+        <div class="absolute bottom-0 left-0 w-full p-8 bg-gradient-to-t from-white via-white pt-10 flex flex-col gap-4">
+            <button id="importSubmitBtn" onclick="processFullImport()" class="w-full bg-blue-600 text-white py-5 rounded-2xl font-black shadow-xl">전체 명단 등록</button>
+            <button onclick="clearAllSystemData()" class="w-full bg-red-50 text-red-400 py-3 rounded-xl font-bold text-[10px]">시스템 초기화</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const setVh = () => { document.documentElement.style.setProperty('--vh', `${window.innerHeight * 0.01}px`); };
+    window.addEventListener('resize', setVh); setVh();
+
+    let db = JSON.parse(localStorage.getItem('schoolDB_V4')) || { "중": {}, "고": {} };
+    let curS = null, curG = null, curC = null, curF = 'all';
+
+    const schools = ["중", "고"], grades = ["1", "2", "3"], classes = ["1", "2", "3"];
+
+    const toggleMenu = () => {
+        const menu = document.getElementById('sideMenu'), overlay = document.getElementById('menuOverlay');
+        const isOpen = menu.classList.contains('menu-open');
+        if (!isOpen) {
+            menu.classList.add('menu-open');
+            overlay.classList.remove('opacity-0', 'pointer-events-none');
+            overlay.classList.add('opacity-100', 'pointer-events-auto');
+        } else {
+            menu.classList.remove('menu-open');
+            overlay.classList.remove('opacity-100', 'pointer-events-auto');
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+        }
+    };
+
+    const initMenu = () => {
+        const container = document.getElementById('classSelector');
+        container.innerHTML = "";
+        schools.forEach(s => {
+            const schoolSection = document.createElement('div');
+            schoolSection.innerHTML = `<h3 class="text-lg font-black text-gray-800 mb-5 border-l-4 border-blue-500 pl-3">${s === "중" ? "중학교" : "고등학교"}</h3>`;
+            grades.forEach(g => {
+                const gradeDiv = document.createElement('div');
+                gradeDiv.className = "mb-6";
+                gradeDiv.innerHTML = `<h4 class="text-[10px] font-black text-gray-300 mb-3 ml-1 tracking-widest uppercase">${g}학년</h4>
+                    <div class="grid grid-cols-3 gap-2">${classes.map(c => `<button onclick="selectClass('${s}', '${g}', '${c}')" id="btn-${s}-${g}-${c}" class="class-btn py-3.5 bg-gray-50 border border-gray-100 rounded-xl text-xs font-bold text-gray-500 active:scale-95 transition-all">${g}-${c}</button>`).join('')}</div>`;
+                schoolSection.appendChild(gradeDiv);
+            });
+            container.appendChild(schoolSection);
+        });
+    };
+
+    const selectClass = (s, g, c) => {
+        curS = s; curG = g; curC = c;
+        if (!db[s][g]) db[s][g] = {}; if (!db[s][g][c]) db[s][g][c] = [];
+        document.getElementById('currentClassDisplay').innerText = `${s} ${g}-${c}`;
+        document.querySelectorAll('.class-btn').forEach(b => b.classList.remove('bg-blue-50', 'border-blue-500', 'text-blue-600'));
+        const targetBtn = document.getElementById(`btn-${s}-${g}-${c}`);
+        if(targetBtn) targetBtn.classList.add('bg-blue-50', 'border-blue-500', 'text-blue-600');
+        document.getElementById('attendanceControls').classList.remove('hidden');
+        document.getElementById('footerAction').classList.remove('hidden');
+        toggleMenu(); renderList();
+    };
+
+    const renderList = () => {
+        const listEl = document.getElementById('studentList'), students = db[curS][curG][curC];
+        listEl.innerHTML = "";
+        let list = [...students];
+        if (curF === 'absent') list = list.filter(s => !s.isPresent);
+        else if (curF === '스태프') list = list.filter(s => s.role === '스태프');
+        else if (curF === '합창단') list = list.filter(s => s.role === '합창단');
+        list.sort((a, b) => b.isPresent - a.isPresent);
+        if (list.length === 0) {
+            listEl.innerHTML = `<div class="text-center py-32 text-gray-300 text-xs italic">등록된 학생 데이터가 없습니다.</div>`;
+            return;
+        }
+        list.forEach(item => {
+            const card = document.createElement('div');
+            card.className = `student-card flex items-center justify-between p-5 bg-white rounded-2xl shadow-sm border-l-4 ${item.gender==='남'?'border-blue-400':'border-pink-400'} ${item.isPresent ? 'bg-blue-50/40 ring-1 ring-blue-100' : 'opacity-60'}`;
+            card.onclick = () => { item.isPresent = !item.isPresent; saveData(); };
+            card.innerHTML = `<div class="text-left font-bold text-gray-800">
+                <div class="flex items-center gap-2"><span>${item.name}</span>${item.role!=='일반'?'<span class="text-[9px] px-2 py-0.5 rounded-lg bg-amber-100 text-amber-700 border border-amber-200">'+item.role+'</span>':''}</div></div>
+                <div class="w-9 h-9 rounded-full border-2 flex items-center justify-center transition-all ${item.isPresent?'bg-green-500 border-green-500 shadow-md scale-105':'border-gray-100 bg-gray-50'}">${item.isPresent?'<svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>':''}</div>`;
+            listEl.appendChild(card);
+        });
+        updateBulkStyles();
+    };
+
+    const saveData = () => { localStorage.setItem('schoolDB_V4', JSON.stringify(db)); renderList(); };
+    const setFilter = (f) => { curF = f; document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active-filter', b.id === `filter-${f}`)); renderList(); };
+    
+    const toggleBulkCheck = (role) => {
+        const group = db[curS][curG][curC].filter(s => s.role === role);
+        const all = group.length > 0 && group.every(s => s.isPresent);
+        group.forEach(s => s.isPresent = !all); saveData();
+    };
+
+    const updateBulkStyles = () => {
+        const students = (db[curS] && db[curS][curG] && db[curS][curG][curC]) || [];
+        ['스태프', '합창단'].forEach(role => {
+            const btn = document.getElementById(`btn-bulk-${role}`);
+            if(!btn) return;
+            const group = students.filter(s => s.role === role);
+            const isAll = group.length > 0 && group.every(s => s.isPresent);
+            btn.className = isAll ? `shrink-0 bg-${role==='스태프'?'orange':'purple'}-500 text-white px-5 py-2.5 rounded-xl text-[10px] font-bold shadow-md` : `shrink-0 bg-white text-gray-400 px-5 py-2.5 rounded-xl text-[10px] font-bold border border-gray-100 shadow-sm`;
+            btn.innerText = isAll ? `${role} 취소` : `${role} 일괄`;
+        });
+    };
+
+    const openFullImportMode = () => {
+        document.getElementById('importTitle').innerText = "DATA IMPORT";
+        const btn = document.getElementById('importSubmitBtn');
+        btn.innerText = "전체 명단 등록";
+        btn.onclick = processFullImport;
+        document.getElementById('fullImportText').value = "";
+        document.getElementById('fullImportView').classList.remove('hidden');
+        toggleMenu();
+    };
+
+    const closeFullImportMode = () => {
+        document.getElementById('fullImportView').classList.add('hidden');
+        resetImportModal();
+    };
+
+    const processFullImport = () => {
+        const text = document.getElementById('fullImportText').value.trim();
+        if (!text) return alert("데이터를 입력하세요.");
+        text.split('\n').forEach(line => {
+            const [s, g, c, name, gen, role] = line.split(',').map(item => item.trim());
+            if (s && g && c && name) { 
+                if (!db[s]) db[s] = {}; if (!db[s][g]) db[s][g] = {}; if (!db[s][g][c]) db[s][g][c] = []; 
+                db[s][g][c].push({ name, gender: gen || '남', role: role || '일반', isPresent: false }); 
+            }
+        });
+        saveData(); alert("등록되었습니다!"); closeFullImportMode();
+    };
+
+    // --- 추가 요청하신 학급 수정 로직 ---
+    const openManageMode = () => {
+        if (!curS || !curG || !curC) return alert("수정할 학급을 먼저 선택해주세요.");
+        const students = db[curS][curG][curC];
+        const currentDataText = students.map(s => `${curS}, ${curG}, ${curC}, ${s.name}, ${s.gender}, ${s.role}`).join('\n');
+        document.getElementById('fullImportText').value = currentDataText;
+        document.getElementById('importTitle').innerText = `${curS} ${curG}-${curC} 관리`;
+        const actionBtn = document.getElementById('importSubmitBtn');
+        actionBtn.innerText = "이 학급 정보만 수정";
+        actionBtn.onclick = processSingleClassUpdate;
+        document.getElementById('fullImportView').classList.remove('hidden');
+        toggleMenu();
+    };
+
+    const processSingleClassUpdate = () => {
+        const text = document.getElementById('fullImportText').value.trim();
+        if (!text) {
+            if(confirm("내용이 비어있습니다. 이 학급의 모든 데이터를 삭제할까요?")) {
+                db[curS][curG][curC] = [];
+            } else { return; }
+        } else {
+            const newStudents = [];
+            text.split('\n').forEach(line => {
+                const parts = line.split(',').map(item => item.trim());
+                if (parts[3]) {
+                    newStudents.push({ name: parts[3], gender: parts[4] || '남', role: parts[5] || '일반', isPresent: false });
+                }
+            });
+            db[curS][curG][curC] = newStudents;
+        }
+        saveData(); alert(`${curS} ${curG}-${curC} 정보가 수정되었습니다.`); closeFullImportMode();
+    };
+
+    const resetImportModal = () => {
+        document.getElementById('importTitle').innerText = "DATA IMPORT";
+        const actionBtn = document.getElementById('importSubmitBtn');
+        actionBtn.innerText = "전체 명단 등록";
+        actionBtn.onclick = processFullImport;
+        document.getElementById('fullImportText').value = "";
+    };
+
+    const clearAllSystemData = () => { if(confirm("시스템을 초기화할까요?")) { db = { "중": {}, "고": {} }; localStorage.clear(); location.reload(); } };
+    
+    const copyToClipboard = () => {
+        const abs = db[curS][curG][curC].filter(s => !s.isPresent);
+        if(abs.length === 0) return alert("미출석자가 없습니다!");
+        const names = abs.map(s => s.name).join(', ');
+        const t = `${curS} ${curG}-${curC} ${names} 안 왔습니다.`;
+        const ta = document.createElement("textarea"); 
+        ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+        alert("명단이 복사되었습니다.");
+    };
+
+    initMenu();
+</script>
+</body>
+</html>
